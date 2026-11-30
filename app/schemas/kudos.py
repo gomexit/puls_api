@@ -42,7 +42,7 @@ class KudosMineResponse(BaseModel):
 
 
 class KudosCreateRequest(BaseModel):
-    primalac_id: int = Field(gt=0, description="`id` kolege iz /colleagues/search.")
+    primalac_id: int = Field(gt=0, description="`id` kolege/koleginice iz /colleagues/search.")
     povod: str = Field(json_schema_extra={"enum": POVOD_ENUM})
     tekst: str = Field(min_length=1, max_length=400, description="Najviše 280 znakova posle čišćenja razmaka.")
 

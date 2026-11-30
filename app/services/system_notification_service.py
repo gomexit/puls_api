@@ -7,6 +7,7 @@ enqueue_* metode NEMAJU sopstveni commit - pozivaju se iz poslovne transakcije
 transakciju i koristi ih ISKLJUCIVO zaseban worker proces (system_notification_worker.py),
 nikad web request handler."""
 
+import contextlib
 import datetime
 import logging
 from collections.abc import Callable
@@ -34,6 +35,7 @@ from app.models.ideja import IDEJA_STATUS_NAGRADJENA, IDEJA_STATUS_TOP_10
 from app.models.korisnik import STATUS_NALOGA_OMOGUCEN, STATUS_ZAPOSLENJA_AKTIVAN
 from app.models.kviz import KVIZ_CILJ_ORGJED, KVIZ_CILJ_PLATNI_BROJ, Kviz
 from app.models.obavestenje import (
+    AKCIJA_ACHIEVEMENT,
     AKCIJA_HR_QUESTION,
     AKCIJA_IDEA,
     AKCIJA_IDEA_CYCLE,
@@ -44,6 +46,7 @@ from app.models.obavestenje import (
     AKCIJA_URL,
 )
 from app.models.sistemski_dogadjaj import (
+    DOGADJAJ_TIP_ACHIEVEMENT_AWARDED,
     DOGADJAJ_STATUS_FAILED,
     DOGADJAJ_STATUS_PENDING,
     DOGADJAJ_STATUS_PROCESSED,
@@ -62,11 +65,13 @@ from app.models.sistemski_dogadjaj import (
     DOGADJAJ_TIP_SURVEY_EXPIRING,
     SistemskiDogadjaj,
 )
+from app.models.rang_lista import DOSTIGNUCA, MODUL_IGRA, PEHARI_PO_MESTU
 from app.models.zahvalnica import POVODI, STATUS_OBJAVLJENA
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.configuration_repository import ConfigurationRepository
 from app.repositories.hr_question_repository import HrQuestionRepository
 from app.repositories.kudos_repository import KudosRepository
+from app.repositories.leaderboard_repository import LeaderboardRepository
 from app.repositories.module_access_repository import ModuleAccessRepository
 from app.repositories.notification_repository import NotificationRepository
 from app.repositories.notification_targeting_repository import (
@@ -250,6 +255,19 @@ class SystemNotificationService:
                 for kviz in self.event_repo.find_quizzes_expiring_within(now, window_end):
                     if self.enqueue_quiz_expiring(int(kviz.id), kviz.datum_do):
                         discovered += 1
+            # MESECNE RANG LISTE (sql/015): 1. u mesecu posle 00:05 zakljucaj prethodni
+            # mesec i dodeli pehare/bedzeve. Greska ovde ne sme da zaustavi ostala otkrivanja.
+            try:
+                from app.services.leaderboard_service import LeaderboardService
+
+                begin_nested = getattr(self.db, "begin_nested", None)
+                with begin_nested() if begin_nested else contextlib.nullcontext():
+                    lock = LeaderboardService(
+                        self.db, event_repository=self.event_repo, now_fn=self._now
+                    ).lock_due_months()
+                discovered += lock.get("awarded", 0)
+            except Exception:
+                logger.exception("Zakljucavanje mesecnih rang lista nije uspelo.")
             self.db.commit()
         except Exception:
             self.db.rollback()
@@ -351,6 +369,8 @@ class SystemNotificationService:
             return self._resolve_kudos(event)
         if event.tip_dogadjaja == DOGADJAJ_TIP_HR_QUESTION_ANSWERED:
             return self._resolve_hr_answer(event)
+        if event.tip_dogadjaja == DOGADJAJ_TIP_ACHIEVEMENT_AWARDED:
+            return self._resolve_achievement(event)
         return None, None
 
     # ------------------------------------------------------- HVALA, KOLEGA!
@@ -371,7 +391,7 @@ class SystemNotificationService:
             return None, None
         ime = f"{posiljalac.ime} {posiljalac.prezime}".strip()
         content = {
-            "naslov": "Hvala, kolega!",
+            "naslov": "Hvala, kolega/koleginice!",
             "kratak_tekst": f"{ime} vam šalje zahvalnicu.",
             "sadrzaj": f"{POVODI.get(z.povod, z.povod)}: {z.tekst}",
             "akcija_tip": AKCIJA_KUDOS,
@@ -380,6 +400,23 @@ class SystemNotificationService:
             "datum_isteka": None,
         }
         return {int(z.primalac_id)}, content
+
+    # ------------------------------------------------- RANG LISTE: pehar/bedz
+    def _resolve_achievement(self, event: SistemskiDogadjaj):
+        """Zaposleni koji je dobio pehar ili bedz, ako mu je modul i dalje ukljucen."""
+        repo = LeaderboardRepository(self.db)
+        d = repo.get_achievement_by_id(event.resurs_id) if event.resurs_id is not None else None
+        if d is None:
+            return None, None
+        korisnik = repo.users_by_ids({int(d.korisnik_id)}).get(int(d.korisnik_id))
+        if korisnik is None:
+            return None, None
+        if korisnik.status_zaposlenja != STATUS_ZAPOSLENJA_AKTIVAN or korisnik.status_naloga != STATUS_NALOGA_OMOGUCEN:
+            return None, None
+        access = ModuleAccessService(ConfigurationRepository(self.db), ModuleAccessRepository(self.db))
+        if not access.is_enabled(korisnik, d.modul):
+            return None, None
+        return {int(d.korisnik_id)}, achievement_content(repo, d)
 
     # --------------------------------------------------------------- PITAJ HR
     def _resolve_hr_answer(self, event: SistemskiDogadjaj):
@@ -671,3 +708,41 @@ class SystemNotificationService:
             self.db.rollback()
             logger.exception("Sistemski dogadjaj retry bookkeeping nije uspeo (event_id=%s)", event_id)
             return "retry"
+
+
+MESECI = (
+    "januar", "februar", "mart", "april", "maj", "jun",
+    "jul", "avgust", "septembar", "oktobar", "novembar", "decembar",
+)
+
+
+def achievement_content(repo, d) -> dict:
+    """Tekst push-a i obavestenja za pehar ili bedz (bez licnih podataka drugih)."""
+    mesec = d.mesec.date() if isinstance(d.mesec, datetime.datetime) else d.mesec
+    mesec_naziv = MESECI[mesec.month - 1].capitalize()
+    igra = "Gomex putanji" if d.modul == MODUL_IGRA else "Puls izazovu"
+    naziv, opis = DOSTIGNUCA.get(d.sifra, (d.sifra, ""))
+    if d.sifra in PEHARI_PO_MESTU.values():
+        naslov = f"{naziv}!"
+        kratak = f"{mesec_naziv}: {int(d.pozicija or 0)}. mesto u kompaniji na {igra}. Čestitamo!"
+        nagrada = repo.prizes(d.modul, mesec).get(int(d.pozicija or 0))
+        sadrzaj = kratak + (f" Nagrada: {nagrada.opis}" if nagrada is not None else "")
+    elif d.sifra == "PRVI_U_PRODAVNICI":
+        naslov = "Prvi u prodavnici!"
+        orgjed = repo.orgjed_names({d.orgjed_sifra}).get(d.orgjed_sifra, d.orgjed_sifra) if d.orgjed_sifra else None
+        mesto = f" ({orgjed})" if orgjed else ""
+        kratak = f"{mesec_naziv}: 1. mesto u svojoj prodavnici{mesto} na {igra}."
+        sadrzaj = kratak
+    else:
+        naslov = f"Novi bedž: {naziv}"
+        kratak = f"{opis}. Pogledajte svoja dostignuća."
+        sadrzaj = kratak
+    return {
+        "naslov": naslov[:200],
+        "kratak_tekst": kratak[:500],
+        "sadrzaj": sadrzaj[:2000],
+        "akcija_tip": AKCIJA_ACHIEVEMENT,
+        "resurs_id": int(d.id),
+        "akcija_url": None,
+        "datum_isteka": None,
+    }

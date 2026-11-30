@@ -59,6 +59,7 @@ def env():
         clock = Clock()
         access = FakeAccessRepo()
         module = FakeModuleAccess()
+        leaderboard = FakeQuizLeaderboard()
 
         def admin(self):
             return QuizAdminService(
@@ -77,9 +78,21 @@ def env():
                 module_access=self.module,
                 access_repository=self.access,
                 now_fn=self.clock,
+                leaderboard=self.leaderboard,
             )
 
     return Env()
+
+
+class FakeQuizLeaderboard:
+    def __init__(self):
+        self.awarded = []
+
+    def award(self, korisnik_id, sifra, modul, mesec, **kw):
+        self.awarded.append((korisnik_id, sifra, modul, mesec))
+
+    def my_position(self, korisnik_id, modul, mesec=None):
+        return {"bodovi": 1234, "pozicija_prodavnica": 2, "pozicija_kompanija": 7, "broj_igraca": 9}
 
 
 ADMIN = make_korisnik(id=1, platni_broj="admin1")
@@ -273,6 +286,10 @@ def test_full_play_flow_never_leaks_correct_answer(env):
     result = svc.result(_emp(), play["pokusaj_id"])
     assert result["broj_tacnih"] == 4 and result["trajanje_ms"] == 40_000
     assert result["prosek_orgjed"] is None  # manje od 3 ucesnika
+    # 4 tacna x 100 + 80 preostalih sekundi
+    assert (result["bodovi"], result["osnovni_bodovi"], result["bonus_brzina"]) == (480, 400, 80)
+    assert (result["mesecni_bodovi"], result["pozicija_prodavnica"], result["pozicija_kompanija"]) == (1234, 2, 7)
+    assert env.leaderboard.awarded == []  # nije sve tacno
     assert result["pitanja"][1]["tacan"] is False and result["pitanja"][1]["moja_opcija_id"] is not None
     with pytest.raises(QuizAttemptFinishedError):
         svc.answer(_emp(), play["pokusaj_id"], pitanja[0], correct[pitanja[0]])
@@ -314,6 +331,7 @@ def test_finish_early_and_orgjed_average_from_three(env):
         assert res["broj_tacnih"] == score
     assert res["prosek_orgjed"] == 3.0 and res["broj_ucesnika_orgjed"] == 3
     assert svc.finish(emp, play["pokusaj_id"])["broj_tacnih"] == 1  # idempotentno
+    assert [a[:3] for a in env.leaderboard.awarded] == [(100, "SVE_TACNO", "KVIZ")]
 
     results = env.admin().results(int(kviz.id))
     assert results["broj_zavrsenih"] == 3 and results["prosek_tacnih"] == 3.0

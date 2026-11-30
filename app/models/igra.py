@@ -2,7 +2,7 @@
 
 import datetime
 
-from sqlalchemy import CLOB, DATE, TIMESTAMP, VARCHAR, Numeric
+from sqlalchemy import CHAR, CLOB, DATE, TIMESTAMP, VARCHAR, Numeric
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -20,6 +20,10 @@ class IgraNivo(Base):
     velicina: Mapped[int] = mapped_column("VELICINA", Numeric(2, 0))
     podaci: Mapped[str] = mapped_column("PODACI", CLOB)
     resenje: Mapped[str] = mapped_column("RESENJE", CLOB)
+    mesec: Mapped[datetime.date | None] = mapped_column("MESEC", DATE, nullable=True)
+    redni_broj: Mapped[int | None] = mapped_column("REDNI_BROJ", Numeric(2, 0), nullable=True)
+    broj_tacaka: Mapped[int | None] = mapped_column("BROJ_TACAKA", Numeric(3, 0), nullable=True)
+    broj_zidova: Mapped[int | None] = mapped_column("BROJ_ZIDOVA", Numeric(3, 0), nullable=True)
     datum_kreiranja: Mapped[datetime.datetime] = mapped_column("DATUM_KREIRANJA", TIMESTAMP(timezone=False))
 
 
@@ -37,3 +41,9 @@ class IgraRezultat(Base):
     )
     trajanje_ms: Mapped[int | None] = mapped_column("TRAJANJE_MS", Numeric(10, 0), nullable=True)
     broj_pokretanja: Mapped[int] = mapped_column("BROJ_POKRETANJA", Numeric(5, 0), default=1)
+    # sql/015: bodovi za mesecnu rang listu (upisuju se pri prvom resenju).
+    bodovi: Mapped[int] = mapped_column("BODOVI", Numeric(6, 0), default=0)
+    bonus_brzina: Mapped[int] = mapped_column("BONUS_BRZINA", Numeric(4, 0), default=0)
+    bonus_niz: Mapped[int] = mapped_column("BONUS_NIZ", Numeric(4, 0), default=0)
+    nadoknada: Mapped[str] = mapped_column("NADOKNADA", CHAR(1), default="N")
+    mesec: Mapped[datetime.date | None] = mapped_column("MESEC", DATE, nullable=True)

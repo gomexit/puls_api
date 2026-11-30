@@ -17,22 +17,26 @@ import random
 
 Cell = tuple[int, int]
 
-# (velicina, broj tacaka, broj zidova) po danu u nedelji: ponedeljak najlaksi, vikend najtezi.
-_TEZINA = {
-    0: (6, 6, 6),
-    1: (6, 6, 6),
-    2: (7, 8, 9),
-    3: (7, 8, 9),
-    4: (7, 8, 9),
-    5: (8, 10, 12),
-    6: (8, 10, 12),
-}
+# Nivo za svaki dan u mesecu (sql/015): tabla raste svake nedelje, a unutar nedelje
+# rastu broj tacaka i zidova, pa je svaki dan tezi od prethodnog.
+# nedelja u mesecu -> (velicina, tacke od, tacke do, zidovi od, zidovi do)
+_NEDELJE = (
+    (5, 4, 6, 2, 5),  # dani 1-7
+    (6, 5, 8, 4, 8),  # dani 8-14
+    (7, 6, 9, 6, 11),  # dani 15-21
+    (8, 8, 11, 9, 14),  # dani 22-28
+    (9, 10, 12, 12, 16),  # dani 29-31
+)
 _BACKBITE_PO_POLJU = 40
 
 
 def difficulty(datum: datetime.date) -> tuple[int, int, int]:
-    """(velicina, broj_tacaka, broj_zidova) za dan."""
-    return _TEZINA[datum.weekday()]
+    """(velicina, broj_tacaka, broj_zidova) za dan u mesecu: dan 1 najlaksi, 31 najtezi."""
+    nedelja, dan_u_nedelji = divmod(datum.day - 1, 7)
+    velicina, t_od, t_do, z_od, z_do = _NEDELJE[nedelja]
+    dana_u_nedelji = 3 if nedelja == 4 else 7  # poslednja "nedelja" ima najvise 3 dana
+    udeo = dan_u_nedelji / (dana_u_nedelji - 1)
+    return velicina, t_od + round((t_do - t_od) * udeo), z_od + round((z_do - z_od) * udeo)
 
 
 def _neighbors(cell: Cell, n: int) -> list[Cell]:

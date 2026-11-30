@@ -67,6 +67,7 @@ class GameRepository:
             .where(
                 IgraRezultat.korisnik_id == korisnik_id,
                 IgraRezultat.status == REZULTAT_RESEN,
+                IgraRezultat.nadoknada == "N",  # niz broji samo resenja na sam dan
                 IgraNivo.datum >= since,
             )
         )
@@ -74,3 +75,26 @@ class GameRepository:
         for d in self.db.execute(stmt).scalars().all():
             out.add(d.date() if isinstance(d, datetime.datetime) else d)
         return out
+
+    # ============================================================ mesec (015)
+    def levels_in_month(self, mesec: datetime.date, do: datetime.date) -> dict[datetime.date, IgraNivo]:
+        stmt = select(IgraNivo).where(IgraNivo.datum >= mesec, IgraNivo.datum < do)
+        out = {}
+        for n in self.db.execute(stmt).scalars().all():
+            d = n.datum.date() if isinstance(n.datum, datetime.datetime) else n.datum
+            out[d] = n
+        return out
+
+    def results_for_levels(self, korisnik_id: int, nivo_ids: list[int]) -> dict[int, IgraRezultat]:
+        if not nivo_ids:
+            return {}
+        stmt = select(IgraRezultat).where(IgraRezultat.korisnik_id == korisnik_id, IgraRezultat.nivo_id.in_(nivo_ids))
+        return {int(r.nivo_id): r for r in self.db.execute(stmt).scalars().all()}
+
+    def solved_count_in_month(self, korisnik_id: int, mesec: datetime.date) -> int:
+        stmt = select(func.count()).where(
+            IgraRezultat.korisnik_id == korisnik_id,
+            IgraRezultat.mesec == mesec,
+            IgraRezultat.status == REZULTAT_RESEN,
+        )
+        return int(self.db.execute(stmt).scalar() or 0)

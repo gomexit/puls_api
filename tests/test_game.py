@@ -14,6 +14,7 @@ from app.api.v1 import home as home_mod
 from app.core.exceptions import (
     GameInvalidPathError,
     GameLevelExpiredError,
+    GameLevelLockedError,
     GameNotAvailableError,
     GameNotStartedError,
 )
@@ -96,8 +97,44 @@ class FakeGameRepo:
         return {
             by_id[r.nivo_id]
             for r in self.results
-            if r.korisnik_id == korisnik_id and r.status == REZULTAT_RESEN and by_id[r.nivo_id] >= since
+            if r.korisnik_id == korisnik_id
+            and r.status == REZULTAT_RESEN
+            and r.nadoknada == "N"
+            and by_id[r.nivo_id] >= since
         }
+
+    def levels_in_month(self, mesec, do):
+        return {d: n for d, n in self.levels.items() if mesec <= d < do}
+
+    def results_for_levels(self, korisnik_id, nivo_ids):
+        return {r.nivo_id: r for r in self.results if r.korisnik_id == korisnik_id and r.nivo_id in set(nivo_ids)}
+
+    def solved_count_in_month(self, korisnik_id, mesec):
+        return sum(1 for r in self.results if r.korisnik_id == korisnik_id and r.mesec == mesec and r.status == REZULTAT_RESEN)
+
+
+class FakeLeaderboard:
+    """Rang lista nad rezultatima iz FakeGameRepo (samo ono sto igra koristi)."""
+
+    def __init__(self, repo):
+        self.repo = repo
+        self.awarded = []
+
+    def my_position(self, korisnik_id, modul, mesec=None):
+        totals = {}
+        for r in self.repo.results:
+            if r.status == REZULTAT_RESEN:
+                totals[r.korisnik_id] = totals.get(r.korisnik_id, 0) + int(r.bodovi)
+        order = sorted(totals, key=lambda k: -totals[k])
+        if korisnik_id not in totals:
+            return {"bodovi": 0, "pozicija_kompanija": None, "pozicija_prodavnica": None, "broj_igraca": len(order)}
+        poz = order.index(korisnik_id) + 1
+        return {"bodovi": totals[korisnik_id], "pozicija_kompanija": poz, "pozicija_prodavnica": poz, "broj_igraca": len(order)}
+
+    def award(self, korisnik_id, sifra, modul, mesec, **kw):
+        key = (korisnik_id, sifra, modul, mesec)
+        if key not in self.awarded:
+            self.awarded.append(key)
 
 
 class Clock:
@@ -108,9 +145,14 @@ class Clock:
         return self.now
 
 
-def _service(repo=None, enabled=True, clock=None):
+def _service(repo=None, enabled=True, clock=None, leaderboard=None):
+    repo = repo or FakeGameRepo()
     return GameService(
-        db=FakeDb(), repository=repo or FakeGameRepo(), module_access=FakeModules(enabled), now_fn=clock or Clock()
+        db=FakeDb(),
+        repository=repo,
+        module_access=FakeModules(enabled),
+        now_fn=clock or Clock(),
+        leaderboard=leaderboard or FakeLeaderboard(repo),
     )
 
 
@@ -130,10 +172,10 @@ def _solve(svc, repo, user, clock, seconds):
 
 
 # ================================================================ generator
-def test_generator_is_deterministic_valid_and_scaled_by_weekday():
-    start = datetime.date(2026, 11, 23)  # ponedeljak
-    sizes = []
-    for k in range(14):
+def test_generator_is_deterministic_valid_and_harder_each_day_of_month():
+    start = datetime.date(2026, 12, 1)
+    sizes, levels = [], []
+    for k in range(31):
         d = start + datetime.timedelta(days=k)
         podaci, resenje = gen.generate(d)
         assert gen.generate(d) == (podaci, resenje)
@@ -145,8 +187,15 @@ def test_generator_is_deterministic_valid_and_scaled_by_weekday():
         for z in podaci["zidovi"]:
             assert abs(z[0] - z[2]) + abs(z[1] - z[3]) == 1 and all(0 <= v < n for v in z)
         sizes.append(n)
-    assert sizes[:7] == [6, 6, 7, 7, 7, 8, 8]
-    assert gen.generate(start)[0] != gen.generate(start + datetime.timedelta(days=7))[0]
+        levels.append(gen.difficulty(d))
+    # Tabla raste svake nedelje (5x5 -> 9x9), a u nedelji rastu tacke i zidovi.
+    assert sizes == [5] * 7 + [6] * 7 + [7] * 7 + [8] * 7 + [9] * 3
+    assert levels[0] == (5, 4, 2) and levels[-1] == (9, 12, 16)
+    for a, b in zip(levels, levels[1:]):
+        assert b[0] > a[0] or (b[0] == a[0] and b[1] >= a[1] and b[2] >= a[2])
+    assert gen.generate(start)[0] != gen.generate(datetime.date(2027, 1, 1))[0]
+    # Februar: 28. dan je najtezi u mesecu, i dalje 8x8.
+    assert gen.difficulty(datetime.date(2027, 2, 28))[0] == 8
 
 
 def test_validator_rejects_bad_paths():
@@ -171,7 +220,8 @@ def test_validator_rejects_bad_paths():
 def test_daily_without_level_and_module_off():
     svc = _service()
     out = svc.daily(_user())
-    assert out["status"] == "NIJE_POCETO" and out["velicina"] == 7 and out["broj_tacaka"] == 8
+    assert out["status"] == "NIJE_POCETO" and out["velicina"] == 8 and out["broj_tacaka"] == 10
+    assert out["redni_broj"] == 26 and out["bodovi"] == 0
     assert out["niz_dana"] == 0 and out["prosek_orgjed_ms"] is None
     with pytest.raises(GameNotAvailableError):
         _service(enabled=False).daily(_user())
@@ -183,8 +233,10 @@ def test_start_creates_level_once_and_hides_solution():
     repo = FakeGameRepo()
     svc = _service(repo)
     level = svc.start(_user())
-    assert level["status"] == "U_TOKU" and level["velicina"] == 7
-    assert "resenje" not in level and len(level["tacke"]) == 8
+    assert level["status"] == "U_TOKU" and level["velicina"] == 8 and level["redni_broj"] == 26
+    assert "resenje" not in level and len(level["tacke"]) == 10 and level["nadoknada"] is False
+    nivo = repo.levels[NOW.date()]
+    assert nivo.mesec == datetime.date(2026, 11, 1) and nivo.redni_broj == 26 and nivo.broj_tacaka == 10
     svc.start(_user(11))
     assert len(repo.levels) == 1
     assert repo.get_result(int(repo.levels[NOW.date()].id), 10).broj_pokretanja == 1
@@ -201,14 +253,17 @@ def test_server_timed_first_solution_counts_and_restart_resets_clock():
     out = svc.submit(user, NOW.date(), _solution(repo, NOW.date()))
     assert out["prvo_resenje"] is True and out["status"] == "RESENO" and out["moje_vreme_ms"] == 42000
     assert out["niz_dana"] == 1
+    # 50 + 5 x 26 = 180, brzina 42 s -> 48, niz 1 dan -> 10
+    assert (out["osnovni_bodovi"], out["bonus_brzina"], out["bonus_niz"], out["bodovi"]) == (180, 48, 10, 238)
+    assert out["mesecni_bodovi"] == 238 and out["pozicija_prodavnica"] == 1 and out["nadoknada"] is False
     r = repo.results[0]
-    assert r.broj_pokretanja == 2
+    assert r.broj_pokretanja == 2 and r.bodovi == 238 and r.nadoknada == "N" and r.mesec == datetime.date(2026, 11, 1)
 
     level = svc.start(user)  # ponovna igra posle resenja
     assert level["status"] == "RESENO"
     clock.now += datetime.timedelta(seconds=5)
     again = svc.submit(user, NOW.date(), _solution(repo, NOW.date()))
-    assert again["prvo_resenje"] is False and again["moje_vreme_ms"] == 42000
+    assert again["prvo_resenje"] is False and again["moje_vreme_ms"] == 42000 and again["bodovi"] == 238
     assert svc.badge_count(user) == 0
 
 
@@ -221,12 +276,68 @@ def test_submit_errors():
     svc.start(user)
     with pytest.raises(GameInvalidPathError):
         svc.submit(user, NOW.date(), [[0, 0]])
-    with pytest.raises(GameLevelExpiredError):
+    with pytest.raises(GameNotStartedError):  # jucerasnji nivo nije pokrenut
         svc.submit(user, NOW.date() - datetime.timedelta(days=1), _solution(repo, NOW.date()))
-    clock.now += datetime.timedelta(days=1)  # prosla ponoc tokom igre
+    with pytest.raises(GameLevelLockedError):  # sutrasnji nivo je zakljucan
+        svc.start(user, NOW.date() + datetime.timedelta(days=1))
+    with pytest.raises(GameLevelExpiredError):  # prosli mesec se vise ne igra
+        svc.start(user, datetime.date(2026, 10, 31))
+    clock.now = datetime.datetime(2026, 12, 1, 0, 1)  # prosao kraj meseca tokom igre
     with pytest.raises(GameLevelExpiredError):
         svc.submit(user, NOW.date(), _solution(repo, NOW.date()))
     assert repo.results[0].status == "U_TOKU"
+
+
+def test_missed_day_gives_half_points_without_streak():
+    repo, clock = FakeGameRepo(), Clock()
+    svc = _service(repo, clock=clock)
+    user = _user()
+    late = datetime.date(2026, 11, 3)
+    level = svc.start(user, late)
+    assert level["nadoknada"] is True and level["redni_broj"] == 3
+    clock.now += datetime.timedelta(seconds=20)
+    out = svc.submit(user, late, _solution(repo, late))
+    # (50 + 15) // 2 = 32, brzina 50 // 2 = 25, bez niza
+    assert (out["osnovni_bodovi"], out["bonus_brzina"], out["bonus_niz"], out["bodovi"]) == (32, 25, 0, 57)
+    assert out["nadoknada"] is True and out["niz_dana"] == 0  # nadoknada ne pravi niz
+    assert repo.results[0].nadoknada == "D"
+
+
+def test_month_map_states_and_badges():
+    repo, clock = FakeGameRepo(), Clock(datetime.datetime(2026, 11, 26, 9, 0))
+    lb = FakeLeaderboard(repo)
+    svc = _service(repo, clock=clock, leaderboard=lb)
+    user = _user()
+    # 7 dana zaredom (20.-26.) na sam dan -> bedz NIZ_7
+    clock.now = datetime.datetime(2026, 11, 20, 9, 0)
+    for _ in range(7):
+        _solve(svc, repo, user, clock, 20)
+        clock.now = clock.now.replace(hour=9, minute=0, second=0) + datetime.timedelta(days=1)
+    clock.now = datetime.datetime(2026, 11, 26, 18, 0)
+    assert (10, "NIZ_7", "IGRA", datetime.date(2026, 11, 1)) in lb.awarded
+    svc.start(user, datetime.date(2026, 11, 2))
+    clock.now += datetime.timedelta(seconds=30)
+    svc.submit(user, datetime.date(2026, 11, 2), _solution(repo, datetime.date(2026, 11, 2)))
+    m = svc.month(user)
+    assert m["mesec"] == "2026-11" and m["broj_dana"] == 30 and m["reseno"] == 8 and m["niz_dana"] == 7
+    stanja = {n["redni_broj"]: n["stanje"] for n in m["nivoi"]}
+    assert stanja[1] == "PROPUSTENO" and stanja[2] == "NADOKNADJENO" and stanja[20] == "RESENO"
+    assert stanja[26] == "RESENO" and stanja[27] == "ZAKLJUCANO" and len(m["nivoi"]) == 30
+    assert m["moji_bodovi"] == sum(n["bodovi"] for n in m["nivoi"]) and m["pozicija_kompanija"] == 1
+    assert m["nivoi"][0]["max_bodova"] == 105 and m["nivoi"][29]["max_bodova"] == 250
+    assert all(k[1] != "SVI_NIVOI_MESECA" for k in lb.awarded)
+
+
+def test_badge_failure_never_breaks_solution():
+    class Broken(FakeLeaderboard):
+        def award(self, *a, **kw):
+            raise RuntimeError("baza")
+
+    repo, clock = FakeGameRepo(), Clock()
+    repo.solved_count_in_month = lambda korisnik_id, mesec: 30  # "resio ceo mesec" -> pokusa dodelu bedza
+    svc = _service(repo, clock=clock, leaderboard=Broken(repo))
+    out = _solve(svc, repo, _user(), clock, 15)
+    assert out["prvo_resenje"] is True and repo.results[0].status == REZULTAT_RESEN
 
 
 def test_store_average_from_three_solutions_and_streak():
@@ -319,6 +430,9 @@ class _Result:
     def scalars(self):
         return self
 
+    def scalar(self):
+        return 0
+
 
 class _CompileDb:
     def __init__(self):
@@ -339,6 +453,9 @@ def test_game_repository_compiles_for_oracle():
     repo.primary_orgjed(1)
     repo.orgjed_average(1, "318")
     repo.solved_dates(1, d)
+    repo.levels_in_month(datetime.date(2026, 12, 1), datetime.date(2027, 1, 1))
+    repo.results_for_levels(1, [1, 2])
+    repo.solved_count_in_month(1, datetime.date(2026, 12, 1))
     joined = "\n".join(db.sql)
     assert "PULS_IGRA_NIVOI" in joined and "PULS_IGRA_REZULTATI" in joined and "FOR UPDATE" in joined
     assert "HR." not in joined and "IIS." not in joined and "SELECT *" not in joined

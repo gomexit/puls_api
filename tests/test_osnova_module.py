@@ -163,13 +163,13 @@ def test_home_summary_lists_all_modules_in_order(client):
     assert resp.status_code == 200
     moduli = resp.json()["moduli"]
     assert [m["kod"] for m in moduli] == list(MODULE_CODES)
-    assert moduli[0] == {"kod": "POGODNOSTI", "naziv": "Moje pogodnosti", "aktivan": True, "broj_novih": 0}
+    assert moduli[0] == {"kod": "POGODNOSTI", "naziv": "Moje pogodnosti", "aktivan": True, "broj_novih": 0, "oznaka": None}
     assert all(m["aktivan"] is False for m in moduli[1:])
 
 
 # ======================================================= rezervisane vrednosti
 def test_new_action_and_event_types_are_reserved_not_yet_usable():
-    assert set(AKCIJE_NOVIH_MODULA) == {"BENEFIT", "HR_QUESTION", "QUIZ", "KUDOS", "GAME"}
+    assert set(AKCIJE_NOVIH_MODULA) == {"BENEFIT", "HR_QUESTION", "QUIZ", "KUDOS", "GAME", "ACHIEVEMENT"}
     # Admin obavestenja jos ne nude akcije novih modula (QUIZ salje samo sistem).
     assert not set(AKCIJE_NOVIH_MODULA) & set(AKCIJA_TIPOVI)
     assert not set(DOGADJAJ_TIPOVI_NOVIH_MODULA) & set(DOGADJAJ_TIPOVI)
@@ -235,10 +235,13 @@ def test_sql_010_is_additive_and_complete():
         assert forbidden not in upper
     assert "CREATE TABLE PULS_SLIKE" in sql
     # Stari tipovi ostaju, novi su dodati.
-    for value in ("'NONE'", "'SURVEY'", "'IDEA'", "'URL'", "'IDEA_CYCLE'", *[f"'{a}'" for a in AKCIJE_NOVIH_MODULA]):
-        assert value in sql
+    # ACHIEVEMENT / ACHIEVEMENT_AWARDED dodaje tek sql/015 (rang liste).
+    sql_015 = (SQL_010.parent / "015_rang_liste_module.sql").read_text(encoding="utf-8")
+    od_015 = {"ACHIEVEMENT", "ACHIEVEMENT_AWARDED"}
+    for value in ("NONE", "SURVEY", "IDEA", "URL", "IDEA_CYCLE", *AKCIJE_NOVIH_MODULA):
+        assert f"'{value}'" in (sql_015 if value in od_015 else sql)
     for value in (*DOGADJAJ_TIPOVI, *DOGADJAJ_TIPOVI_NOVIH_MODULA):
-        assert f"'{value}'" in sql
+        assert f"'{value}'" in (sql_015 if value in od_015 else sql)
     for key in ("MODUL_POGODNOSTI", "MODUL_PITAJ_HR", "MODUL_KVIZ", "MODUL_IGRA", "MODUL_ZAHVALNICE",
                 "MODUL_PILOT_ORGJED", "MODUL_PILOT_PLATNI_BROJ"):
         assert f"'{key}'" in sql

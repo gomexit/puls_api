@@ -1,3 +1,5 @@
+import datetime
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -8,6 +10,7 @@ from app.schemas.common import ErrorResponse
 from app.schemas.game import (
     GameDailyResponse,
     GameLevelResponse,
+    GameMonthResponse,
     GameResultRequest,
     GameResultResponse,
 )
@@ -69,3 +72,62 @@ def submit(
     service: GameService = Depends(get_game_service),
 ) -> GameResultResponse:
     return GameResultResponse(**service.submit(korisnik, body.datum, body.putanja))
+
+
+R_409 = {
+    409: {
+        "model": ErrorResponse,
+        "description": "`GAME_LEVEL_LOCKED` (budući dan) ili `GAME_LEVEL_EXPIRED` (prošli mesec).",
+    }
+}
+
+
+@router.get(
+    "/month",
+    response_model=GameMonthResponse,
+    summary="Mapa meseca: svi nivoi tekućeg meseca",
+    description="Nivo 1 je 1. u mesecu, nivo 31 je 31. Za svaki dan: stanje (RESENO, NADOKNADJENO, "
+    "PROPUSTENO, DANAS, ZAKLJUCANO), bodovi i težina. Uz to moji bodovi, niz i mesto na rang listi.",
+    responses={**R_404},
+)
+def month(
+    korisnik: Korisnik = Depends(get_current_ready_user),
+    service: GameService = Depends(get_game_service),
+) -> GameMonthResponse:
+    return GameMonthResponse(**service.month(korisnik))
+
+
+@router.post(
+    "/levels/{datum}/start",
+    response_model=GameLevelResponse,
+    summary="Pokretanje nivoa za dan u tekućem mesecu",
+    description="Isto kao `/game/daily/start`, ali za izabrani dan. Propušten dan tekućeg meseca može da se "
+    "igra do kraja meseca (pola bodova); budući dan je zaključan.",
+    responses={**R_404, **R_409},
+)
+def start_level(
+    datum: datetime.date,
+    korisnik: Korisnik = Depends(get_current_ready_user),
+    service: GameService = Depends(get_game_service),
+) -> GameLevelResponse:
+    return GameLevelResponse(**service.start(korisnik, datum))
+
+
+@router.post(
+    "/levels/{datum}/result",
+    response_model=GameResultResponse,
+    summary="Predaja rešenja nivoa za izabrani dan",
+    description="Server proverava putanju, meri vreme i upisuje bodove pri prvom rešenju.",
+    responses={
+        **R_404,
+        409: {"model": ErrorResponse, "description": "`GAME_NOT_STARTED`, `GAME_LEVEL_LOCKED` ili `GAME_LEVEL_EXPIRED`."},
+        422: {"model": ErrorResponse, "description": "`GAME_INVALID_PATH` ili `VALIDATION_ERROR`."},
+    },
+)
+def submit_level(
+    datum: datetime.date,
+    body: GameResultRequest,
+    korisnik: Korisnik = Depends(get_current_ready_user),
+    service: GameService = Depends(get_game_service),
+) -> GameResultResponse:
+    return GameResultResponse(**service.submit(korisnik, datum, body.putanja))

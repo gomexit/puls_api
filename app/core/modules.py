@@ -30,7 +30,7 @@ MODULES: tuple[ModuleDefinition, ...] = (
     ModuleDefinition("PITAJ_HR", "MODUL_PITAJ_HR", "Pitaj HR"),
     ModuleDefinition("KVIZ", "MODUL_KVIZ", "Puls izazov"),
     ModuleDefinition("IGRA", "MODUL_IGRA", "Gomex putanja"),
-    ModuleDefinition("ZAHVALNICE", "MODUL_ZAHVALNICE", "Hvala, kolega!"),
+    ModuleDefinition("ZAHVALNICE", "MODUL_ZAHVALNICE", "Hvala, kolega/koleginice!"),
 )
 MODULE_CODES: tuple[str, ...] = tuple(m.kod for m in MODULES)
 MODULES_BY_CODE: dict[str, ModuleDefinition] = {m.kod: m for m in MODULES}

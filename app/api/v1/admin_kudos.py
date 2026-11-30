@@ -9,7 +9,7 @@ from app.schemas.common import ErrorResponse
 from app.schemas.kudos import AdminKudosListResponse, AdminKudosOut
 from app.services.kudos_admin_service import KudosAdminService
 
-router = APIRouter(prefix="/admin/kudos", tags=["Admin Hvala, kolega!"])
+router = APIRouter(prefix="/admin/kudos", tags=["Admin Hvala, kolega/koleginice!"])
 
 R_404 = {404: {"model": ErrorResponse, "description": "`KUDOS_NOT_FOUND`."}}
 PAGE_SIZE_DEFAULT = 20
@@ -24,7 +24,7 @@ def get_kudos_admin_service(db: Session = Depends(get_db)) -> KudosAdminService:
     "",
     response_model=AdminKudosListResponse,
     summary="Lista zahvalnica (npr. prijavljene)",
-    description="`status=NA_PROVERI` vraća one koje su kolege prijavile 3 puta i čekaju pregled. "
+    description="`status=NA_PROVERI` vraća one koje su kolege/koleginice prijavile 3 puta i čekaju pregled. "
     "Najnovije prvo.",
     responses={422: {"model": ErrorResponse, "description": "`INVALID_KUDOS_STATUS`."}},
 )

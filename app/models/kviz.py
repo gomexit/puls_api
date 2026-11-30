@@ -5,7 +5,7 @@ upisuje pitanja, opcije i ciljeve po KVIZ_ID / PITANJE_ID."""
 
 import datetime
 
-from sqlalchemy import CHAR, TIMESTAMP, VARCHAR, Numeric
+from sqlalchemy import CHAR, DATE, TIMESTAMP, VARCHAR, Numeric
 from sqlalchemy.dialects.oracle import NVARCHAR2
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -117,6 +117,10 @@ class KvizPokusaj(Base):
     )
     broj_tacnih: Mapped[int] = mapped_column("BROJ_TACNIH", Numeric(3, 0), default=0)
     trajanje_ms: Mapped[int | None] = mapped_column("TRAJANJE_MS", Numeric(10, 0), nullable=True)
+    # sql/015: bodovi za mesecnu rang listu (upisuju se pri zavrsetku pokusaja).
+    bodovi: Mapped[int] = mapped_column("BODOVI", Numeric(6, 0), default=0)
+    bonus_brzina: Mapped[int] = mapped_column("BONUS_BRZINA", Numeric(4, 0), default=0)
+    mesec: Mapped[datetime.date | None] = mapped_column("MESEC", DATE, nullable=True)
 
 
 class KvizOdgovor(Base):

@@ -17,6 +17,12 @@ class HomeModuleOut(BaseModel):
         description="Broj novih stavki za oznaku na pločici (nove pogodnosti, nepročitani HR odgovori, "
         "nove zahvalnice...). Dok modul ne postoji, uvek 0.",
     )
+    oznaka: str | None = Field(
+        default=None,
+        description="Kratka oznaka na pločici, npr. mesto na mesečnoj rang listi „4. u prodavnici“ "
+        "(IGRA i KVIZ). null kad nema šta da se prikaže.",
+        examples=["4. u prodavnici"],
+    )
 
 
 class HomeSummaryResponse(BaseModel):

@@ -301,4 +301,10 @@ class QuizResultResponse(BaseModel):
     datum_zavrsetka: datetime.datetime | None
     prosek_orgjed: float | None = Field(description="Prosek tačnih u mojoj org. jedinici (od 3 učesnika).")
     broj_ucesnika_orgjed: int | None
+    bodovi: int = Field(default=0, description="Bodovi za mesečnu rang listu: 100 po tačnom + preostale sekunde.")
+    osnovni_bodovi: int = Field(default=0, description="100 po tačnom odgovoru.")
+    bonus_brzina: int = Field(default=0, description="1 bod po preostaloj sekundi (ako je bar jedan tačan).")
+    mesecni_bodovi: int | None = Field(default=None, description="Moj zbir za mesec kviza.")
+    pozicija_prodavnica: int | None = Field(default=None, description="Moje mesto u prodavnici za mesec.")
+    pozicija_kompanija: int | None = Field(default=None, description="Moje mesto u kompaniji za mesec.")
     pitanja: list[QuizResultQuestionOut]

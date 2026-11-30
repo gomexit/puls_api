@@ -471,6 +471,31 @@ class GameInvalidPathError(PulsApiError):
     message = "Putanja nije ispravno rešenje."
 
 
+class GameLevelLockedError(PulsApiError):
+    code = "GAME_LEVEL_LOCKED"
+    status_code = status.HTTP_409_CONFLICT
+    message = "Ovaj nivo još nije otključan. Otključava se na svoj dan u mesecu."
+
+
+# --- Mesecne RANG LISTE i dostignuca ---
+class LeaderboardNotAvailableError(PulsApiError):
+    code = "LEADERBOARD_NOT_AVAILABLE"
+    status_code = status.HTTP_404_NOT_FOUND
+    message = "Rang lista trenutno nije dostupna."
+
+
+class LeaderboardInvalidMonthError(PulsApiError):
+    code = "LEADERBOARD_INVALID_MONTH"
+    status_code = 422
+    message = "Mesec mora biti u obliku GGGG-MM i ne sme biti u budućnosti."
+
+
+class LeaderboardUserNotFoundError(PulsApiError):
+    code = "LEADERBOARD_USER_NOT_FOUND"
+    status_code = status.HTTP_404_NOT_FOUND
+    message = "Zaposleni nije pronađen."
+
+
 class KudosNotAvailableError(PulsApiError):
     code = "KUDOS_NOT_AVAILABLE"
     status_code = status.HTTP_404_NOT_FOUND
@@ -492,7 +517,7 @@ class KudosSelfError(PulsApiError):
 class KudosRecipientInvalidError(PulsApiError):
     code = "KUDOS_RECIPIENT_INVALID"
     status_code = 422
-    message = "Ovom kolegi trenutno ne možete poslati zahvalnicu."
+    message = "Ovom kolegi/koleginici trenutno ne možete poslati zahvalnicu."
 
 
 class KudosInappropriateError(PulsApiError):

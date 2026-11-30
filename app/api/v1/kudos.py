@@ -17,8 +17,8 @@ from app.schemas.kudos import (
 )
 from app.services.kudos_service import KudosService
 
-router = APIRouter(prefix="/kudos", tags=["Hvala, kolega!"])
-colleagues_router = APIRouter(prefix="/colleagues", tags=["Hvala, kolega!"])
+router = APIRouter(prefix="/kudos", tags=["Hvala, kolega/koleginice!"])
+colleagues_router = APIRouter(prefix="/colleagues", tags=["Hvala, kolega/koleginice!"])
 
 R_404 = {404: {"model": ErrorResponse, "description": "`KUDOS_NOT_AVAILABLE` - modul nije uključen za mene."}}
 PAGE_SIZE_DEFAULT = 20
@@ -113,7 +113,7 @@ def report(
 @colleagues_router.get(
     "/search",
     response_model=ColleagueSearchResponse,
-    summary="Pretraga kolega (za zahvalnicu)",
+    summary="Pretraga kolega/koleginica (za zahvalnicu)",
     description="Najmanje 3 slova; samo aktivni zaposleni kojima je modul uključen, bez mene. Vraća samo "
     "ime, prezime i naziv org. jedinice (najviše 20).",
     responses={**R_404},

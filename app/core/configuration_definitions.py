@@ -246,7 +246,7 @@ CONFIGURATION_DEFINITIONS: dict[str, ConfigDefinition] = {
     "MODUL_ZAHVALNICE": ConfigDefinition(
         tip_podatka=TIP_TEKST,
         default="ISKLJUCEN",
-        opis="Modul Hvala, kolega: ISKLJUCEN, PILOT (samo pilot) ili SVI.",
+        opis="Modul Hvala, kolega/koleginice: ISKLJUCEN, PILOT (samo pilot) ili SVI.",
         validate=partial(validate_module_mode, label="MODUL_ZAHVALNICE"),
     ),
     "MODUL_PILOT_ORGJED": ConfigDefinition(

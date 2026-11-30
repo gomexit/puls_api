@@ -23,6 +23,7 @@ from app.api.v1 import (
     ideas,
     images,
     kudos,
+    leaderboards,
     notifications,
     onboarding_documents,
     push,
@@ -64,3 +65,6 @@ api_router.include_router(admin_hr_questions.categories_router)
 api_router.include_router(admin_hr_questions.faq_router)
 api_router.include_router(admin_quizzes.router)
 api_router.include_router(admin_quizzes.categories_router)
+api_router.include_router(leaderboards.router)
+api_router.include_router(leaderboards.achievements_router)
+api_router.include_router(leaderboards.admin_router)

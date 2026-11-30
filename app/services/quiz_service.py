@@ -9,6 +9,7 @@
 - Prosek org. jedinice se prikazuje tek od MIN_POKUSAJA_ZA_PROSEK zavrsenih pokusaja."""
 
 import datetime
+import logging
 from collections.abc import Callable
 
 from sqlalchemy.exc import IntegrityError
@@ -38,6 +39,8 @@ from app.models.kviz import (
 from app.repositories.configuration_repository import ConfigurationRepository
 from app.repositories.module_access_repository import ModuleAccessRepository
 from app.repositories.quiz_repository import QuizRepository
+from app.models.rang_lista import DOSTIGNUCE_SVE_TACNO, MODUL_KVIZ
+from app.services import scoring
 from app.services.module_access_service import ModuleAccessService
 from app.services.quiz_admin_service import MIN_POKUSAJA_ZA_PROSEK
 
@@ -58,8 +61,10 @@ class QuizService:
         module_access: ModuleAccessService | None = None,
         access_repository: ModuleAccessRepository | None = None,
         now_fn: Callable[[], datetime.datetime] | None = None,
+        leaderboard=None,
     ):
         self.db = db
+        self._leaderboard = leaderboard
         self.repo = repository or QuizRepository(db)
         self.access_repo = access_repository or ModuleAccessRepository(db)
         self.module_access = module_access or ModuleAccessService(ConfigurationRepository(db), self.access_repo)
@@ -113,6 +118,26 @@ class QuizService:
         p.status = POKUSAJ_ZAVRSEN
         p.datum_zavrsetka = kraj
         p.trajanje_ms = max(0, int((kraj - p.datum_pocetka).total_seconds() * 1000))
+        # sql/015: bodovi za mesecnu rang listu (mesec pocetka pokusaja).
+        preostalo = max(0, int((rok - kraj).total_seconds()))
+        poeni = scoring.quiz_points(int(p.broj_tacnih), preostalo)
+        p.bodovi = poeni["bodovi"]
+        p.bonus_brzina = poeni["bonus_brzina"]
+        p.mesec = scoring.month_start(p.datum_pocetka)
+        broj_pitanja = len(self.repo.get_questions(int(kviz.id)))
+        if broj_pitanja > 0 and int(p.broj_tacnih) >= broj_pitanja:
+            try:
+                self.leaderboard.award(int(p.korisnik_id), DOSTIGNUCE_SVE_TACNO, MODUL_KVIZ, p.mesec)
+            except Exception:  # bedz nikad ne sme da obori zavrsetak kviza
+                logging.getLogger("puls.quiz").exception("Dodela bedza SVE_TACNO nije uspela.")
+
+    @property
+    def leaderboard(self):
+        if self._leaderboard is None:
+            from app.services.leaderboard_service import LeaderboardService
+
+            self._leaderboard = LeaderboardService(self.db, module_access=self.module_access, now_fn=self._now_fn)
+        return self._leaderboard
 
     # ================================================================ pocetni
     def current(self, korisnik: Korisnik) -> dict:
@@ -291,6 +316,25 @@ class QuizService:
             self.db.rollback()
             raise
 
+    def _month_position(self, pokusaj: KvizPokusaj) -> dict:
+        """Mesecni zbir i moje mesto (tekuci mesec) za ekran rezultata."""
+        out = {"mesecni_bodovi": None, "pozicija_prodavnica": None, "pozicija_kompanija": None}
+        if pokusaj.status != POKUSAJ_ZAVRSEN:
+            return out
+        try:
+            mesec = pokusaj.mesec or scoring.month_start(pokusaj.datum_pocetka)
+            if isinstance(mesec, datetime.datetime):
+                mesec = mesec.date()
+            p = self.leaderboard.my_position(int(pokusaj.korisnik_id), MODUL_KVIZ, mesec)
+            out.update(
+                mesecni_bodovi=p["bodovi"],
+                pozicija_prodavnica=p["pozicija_prodavnica"],
+                pozicija_kompanija=p["pozicija_kompanija"],
+            )
+        except Exception:
+            logging.getLogger("puls.quiz").exception("Mesto na rang listi nije izracunato.")
+        return out
+
     # ================================================================ helpers
     def _own_attempt(self, korisnik: Korisnik, pokusaj_id: int) -> tuple[KvizPokusaj, Kviz]:
         pokusaj = self.repo.get_attempt_by_id_for_update(pokusaj_id)
@@ -377,6 +421,10 @@ class QuizService:
             "datum_zavrsetka": pokusaj.datum_zavrsetka,
             "prosek_orgjed": prosek,
             "broj_ucesnika_orgjed": broj_ucesnika,
+            "bodovi": int(pokusaj.bodovi or 0),
+            "osnovni_bodovi": scoring.KVIZ_PO_TACNOM * int(pokusaj.broj_tacnih),
+            "bonus_brzina": int(pokusaj.bonus_brzina or 0),
+            **self._month_position(pokusaj),
             "pitanja": [
                 {
                     "id": int(p.id),
