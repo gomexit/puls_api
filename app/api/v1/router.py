@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     admin_audit,
+    admin_benefits,
     admin_configuration,
     admin_dashboard,
     admin_hr_questions,
@@ -17,6 +18,7 @@ from app.api.v1 import (
     admin_users,
     app_version,
     auth,
+    benefits,
     game,
     home,
     hr_questions,
@@ -68,3 +70,6 @@ api_router.include_router(admin_quizzes.categories_router)
 api_router.include_router(leaderboards.router)
 api_router.include_router(leaderboards.achievements_router)
 api_router.include_router(leaderboards.admin_router)
+api_router.include_router(benefits.router)
+api_router.include_router(admin_benefits.router)
+api_router.include_router(admin_benefits.categories_router)

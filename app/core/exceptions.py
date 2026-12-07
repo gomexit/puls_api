@@ -604,6 +604,36 @@ class HrFaqNotFoundError(PulsApiError):
     status_code = status.HTTP_404_NOT_FOUND
     message = "Često pitanje ne postoji."
 
+class BenefitNotAvailableError(PulsApiError):
+    code = "BENEFIT_NOT_AVAILABLE"
+    status_code = status.HTTP_404_NOT_FOUND
+    message = "Moje pogodnosti trenutno nisu dostupne."
+
+
+class BenefitNotFoundError(PulsApiError):
+    code = "BENEFIT_NOT_FOUND"
+    status_code = status.HTTP_404_NOT_FOUND
+    message = "Pogodnost ne postoji."
+
+
+class BenefitCategoryNotFoundError(PulsApiError):
+    code = "BENEFIT_CATEGORY_NOT_FOUND"
+    status_code = status.HTTP_404_NOT_FOUND
+    message = "Kategorija ne postoji."
+
+
+class BenefitCategoryAlreadyExistsError(PulsApiError):
+    code = "BENEFIT_CATEGORY_ALREADY_EXISTS"
+    status_code = status.HTTP_409_CONFLICT
+    message = "Kategorija sa tim nazivom već postoji."
+
+
+class BenefitPartnerNotFoundError(PulsApiError):
+    code = "BENEFIT_PARTNER_NOT_FOUND"
+    status_code = status.HTTP_404_NOT_FOUND
+    message = "Partner ne postoji."
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(PulsApiError)
     async def handle_puls_api_error(request: Request, exc: PulsApiError) -> JSONResponse:

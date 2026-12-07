@@ -26,11 +26,12 @@ class ModuleDefinition:
 
 # Redosled je redosled plocica na pocetnom ekranu "Moj kutak".
 MODULES: tuple[ModuleDefinition, ...] = (
-    ModuleDefinition("POGODNOSTI", "MODUL_POGODNOSTI", "Moje pogodnosti"),
     ModuleDefinition("PITAJ_HR", "MODUL_PITAJ_HR", "Pitaj HR"),
     ModuleDefinition("KVIZ", "MODUL_KVIZ", "Puls izazov"),
     ModuleDefinition("IGRA", "MODUL_IGRA", "Gomex putanja"),
     ModuleDefinition("ZAHVALNICE", "MODUL_ZAHVALNICE", "Hvala, kolega/koleginice!"),
+    # Moje pogodnosti idu poslednje (odluka korisnika, 2026-11-26).
+    ModuleDefinition("POGODNOSTI", "MODUL_POGODNOSTI", "Moje pogodnosti"),
 )
 MODULE_CODES: tuple[str, ...] = tuple(m.kod for m in MODULES)
 MODULES_BY_CODE: dict[str, ModuleDefinition] = {m.kod: m for m in MODULES}

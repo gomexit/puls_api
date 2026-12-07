@@ -115,7 +115,7 @@ def test_svi_and_pilot_by_orgjed():
     values = {"MODUL_POGODNOSTI": "SVI", "MODUL_KVIZ": "PILOT", "MODUL_IGRA": "PILOT", "MODUL_PILOT_ORGJED": "318"}
     service, _, access = _service(values, orgjed={"318", "500"})
     result = service.enabled_modules(make_korisnik(id=7))
-    assert result == {"POGODNOSTI": True, "PITAJ_HR": False, "KVIZ": True, "IGRA": True, "ZAHVALNICE": False}
+    assert result == {"PITAJ_HR": False, "KVIZ": True, "IGRA": True, "ZAHVALNICE": False, "POGODNOSTI": True}
     assert access.calls == 1  # pilot se racuna jednom za sve module
 
     service, *_ = _service(values, orgjed={"401"})
@@ -163,8 +163,9 @@ def test_home_summary_lists_all_modules_in_order(client):
     assert resp.status_code == 200
     moduli = resp.json()["moduli"]
     assert [m["kod"] for m in moduli] == list(MODULE_CODES)
-    assert moduli[0] == {"kod": "POGODNOSTI", "naziv": "Moje pogodnosti", "aktivan": True, "broj_novih": 0, "oznaka": None}
-    assert all(m["aktivan"] is False for m in moduli[1:])
+    # Moje pogodnosti su poslednja plocica.
+    assert moduli[-1] == {"kod": "POGODNOSTI", "naziv": "Moje pogodnosti", "aktivan": True, "broj_novih": 0, "oznaka": None}
+    assert all(m["aktivan"] is False for m in moduli[:-1])
 
 
 # ======================================================= rezervisane vrednosti
